@@ -20,8 +20,29 @@
         ".write": "auth != null"
       }
     },
+    "friends": {
+      ".read": "auth != null",
+      "$nick": {
+        ".write": "auth != null && ($nick == root.child('users').child(auth.uid).child('nick').val() || root.child('users').child(auth.uid).child('role').val() == 'admin')",
+        "$friendNick": {
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $nick || root.child('users').child(auth.uid).child('nick').val() == $friendNick || root.child('users').child(auth.uid).child('role').val() == 'admin')"
+        }
+      }
+    },
+    "friendRequests": {
+      ".read": "auth != null",
+      "$toNick": {
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $toNick || root.child('users').child(auth.uid).child('role').val() == 'admin')",
+        "$fromNick": {
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $fromNick || root.child('users').child(auth.uid).child('nick').val() == $toNick || root.child('users').child(auth.uid).child('role').val() == 'admin')"
+        }
+      }
+    },
     "messages": {
       ".read": "auth != null",
+      ".indexOn": [
+        "timestamp"
+      ],
       "$msgId": {
         ".write": "auth != null && ((!data.exists() && newData.child('sender').val() == root.child('users').child(auth.uid).child('nick').val()) || (data.exists() && data.child('sender').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')",
         "reactions": {
@@ -39,9 +60,13 @@
     },
     "privateMessages": {
       ".read": "auth != null",
-      ".indexOn": ["timestamp", "sender", "recipient"],
+      ".indexOn": [
+        "timestamp",
+        "sender",
+        "recipient"
+      ],
       "$msgId": {
-        ".write": "auth != null && ((!data.exists() && newData.child('sender').val() == root.child('users').child(auth.uid).child('nick').val()) || (data.exists() && data.child('sender').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin')",
+        ".write": "auth != null && ((!data.exists() && newData.child('sender').val() == root.child('users').child(auth.uid).child('nick').val() && root.child('friends').child(newData.child('sender').val()).child(newData.child('recipient').val()).val() == true) || (data.exists() && data.child('sender').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin')",
         "reactions": {
           "$nick": {
             ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
@@ -61,38 +86,197 @@
         ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
       }
     },
-    "friendships": {
+    "posts": {
       ".read": "auth != null",
-      ".indexOn": ["status", "sender", "recipient"],
-      "$uid": {
-        "$friendUid": {
-          ".write": "auth != null && ($uid == auth.uid || $friendUid == auth.uid || root.child('users').child(auth.uid).child('role').val() == 'admin')",
-          "status": {
-            ".validate": "newData.val() == 'pending' || newData.val() == 'accepted' || newData.val() == 'rejected' || newData.val() == 'blocked'"
-          },
-          "timestamp": {
-            ".validate": "newData.isNumber()"
+      ".indexOn": [
+        "timestamp"
+      ],
+      "$postId": {
+        ".write": "auth != null && ((!data.exists() && newData.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || (data.exists() && data.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')",
+        "likedBy": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
           }
+        },
+        "repostedBy": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+          }
+        },
+        "likesCount": {
+          ".write": "auth != null"
+        },
+        "commentsCount": {
+          ".write": "auth != null"
+        },
+        "repostsCount": {
+          ".write": "auth != null"
+        },
+        "viewsCount": {
+          ".write": "auth != null"
         }
       }
     },
-    "friendRequests": {
+    "postLikes": {
       ".read": "auth != null",
-      ".indexOn": ["recipient", "sender", "timestamp"],
-      "$requestId": {
-        ".write": "auth != null && ((!data.exists() && newData.child('sender').val() == auth.uid) || root.child('users').child(auth.uid).child('role').val() == 'admin')",
-        "sender": {
-          ".validate": "newData.isString()"
+      "$postId": {
+        "$nick": {
+          ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
         },
-        "recipient": {
-          ".validate": "newData.isString()"
+        ".write": "auth != null && (root.child('posts').child($postId).child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val() || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')"
+      }
+    },
+    "postComments": {
+      ".read": "auth != null",
+      "$postId": {
+        ".indexOn": [
+          "timestamp"
+        ],
+        "$commentId": {
+          ".write": "auth != null && ((!data.exists() && newData.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || (data.exists() && data.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')"
         },
-        "status": {
-          ".validate": "newData.val() == 'pending' || newData.val() == 'accepted' || newData.val() == 'rejected'"
-        },
-        "timestamp": {
-          ".validate": "newData.isNumber()"
+        ".write": "auth != null && (root.child('posts').child($postId).child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val() || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')"
+      }
+    },
+    "postReposts": {
+      ".read": "auth != null",
+      "$postId": {
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')",
+        "$nick": {
+          ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
         }
+      }
+    },
+    "stories": {
+      ".read": "auth != null",
+      ".indexOn": [
+        "timestamp"
+      ],
+      "$storyId": {
+        ".write": "auth != null && ((!data.exists() && newData.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || (data.exists() && data.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')",
+        "views": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+          }
+        },
+        "likes": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+          }
+        },
+        "likedBy": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+          }
+        },
+        "likesCount": {
+          ".write": "auth != null"
+        }
+      }
+    },
+    "storyViews": {
+      ".read": "auth != null",
+      "$nick": {
+        ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+      }
+    },
+    "reels": {
+      ".read": "auth != null",
+      ".indexOn": [
+        "timestamp"
+      ],
+      "$reelId": {
+        ".write": "auth != null && ((!data.exists() && newData.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || (data.exists() && data.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')",
+        "likedBy": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+          }
+        },
+        "repostedBy": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+          }
+        },
+        "views": {
+          "$nick": {
+            ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+          }
+        },
+        "likesCount": {
+          ".write": "auth != null"
+        },
+        "commentsCount": {
+          ".write": "auth != null"
+        },
+        "repostsCount": {
+          ".write": "auth != null"
+        },
+        "viewsCount": {
+          ".write": "auth != null"
+        }
+      }
+    },
+    "reelComments": {
+      ".read": "auth != null",
+      "$reelId": {
+        ".indexOn": [
+          "timestamp"
+        ],
+        "$commentId": {
+          ".write": "auth != null && ((!data.exists() && newData.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || (data.exists() && data.child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val()) || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')"
+        },
+        ".write": "auth != null && (root.child('reels').child($reelId).child('authorNick').val() == root.child('users').child(auth.uid).child('nick').val() || root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')"
+      }
+    },
+    "reelReposts": {
+      ".read": "auth != null",
+      "$reelId": {
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'admin' || root.child('users').child(auth.uid).child('role').val() == 'moderator')",
+        "$nick": {
+          ".write": "auth != null && $nick == root.child('users').child(auth.uid).child('nick').val()"
+        }
+      }
+    },
+    "blockedUsers": {
+      "$nick": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('nick').val() == $nick",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $nick || root.child('users').child(auth.uid).child('role').val() == 'admin')",
+        "$otherNick": {
+          ".read": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $nick || root.child('users').child(auth.uid).child('nick').val() == $otherNick)"
+        }
+      }
+    },
+    "calls": {
+      "$callId": {
+        ".read": "auth != null && (data.child('callerUid').val() == auth.uid || data.child('calleeUid').val() == auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('callerUid').val() == auth.uid && newData.child('calleeUid').val() != auth.uid && newData.child('calleeUid').val() != '') || (data.exists() && (data.child('callerUid').val() == auth.uid || data.child('calleeUid').val() == auth.uid)))"
+      }
+    },
+    "activeCalls": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "incomingCalls": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && ((newData.exists() && newData.child('callerUid').val() == auth.uid) || (!newData.exists() && auth.uid == $uid))"
+      }
+    },
+    "inboxes": {
+      "$owner": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('nick').val() == $owner",
+        "$other": {
+          ".read": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $owner || root.child('users').child(auth.uid).child('nick').val() == $other)",
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $owner || root.child('users').child(auth.uid).child('nick').val() == $other || root.child('users').child(auth.uid).child('role').val() == 'admin')"
+        }
+      }
+    },
+    "videoUploadLimits": {
+      "$nick": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('nick').val() == $nick",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('nick').val() == $nick || root.child('users').child(auth.uid).child('role').val() == 'admin')"
       }
     }
   }
