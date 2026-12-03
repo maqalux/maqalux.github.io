@@ -3647,6 +3647,33 @@
         }
         /* ===== /MAQALUX QRUP SÖHBƏTİ ===== */
     </style>
+<style>
+        .mq-panel { width:min(94vw, 560px); max-height:85dvh; overflow:auto; border:1px solid var(--border-12);
+            border-radius:16px; background:var(--dropdown-bg, #182238); color:var(--text, #fff); padding:16px; }
+        .mq-panel::backdrop { background:#0009; }
+        .mq-panel header, .mq-panel-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+        .mq-panel header { justify-content:space-between; margin-bottom:12px; }
+        .mq-panel h2 { font-size:1.2rem; margin:0; }
+        .mq-panel-body { display:grid; gap:10px; }
+        .mq-panel label { display:grid; gap:4px; }
+        .mq-panel input, .mq-panel textarea, .mq-panel select { width:100%; padding:8px; border-radius:8px;
+            background:var(--dropdown-bg, #182238); color:inherit; border:1px solid var(--border-12); }
+        .mq-panel input[type="checkbox"] { width:auto; justify-self:start; }
+        .mq-panel article { padding:10px; border-bottom:1px solid var(--border-12); overflow-wrap:anywhere; }
+        .mq-panel article small { display:block; margin-top:6px; }
+        .mq-panel p { white-space:pre-wrap; overflow-wrap:anywhere; }
+        .mq-panel a { color:inherit; text-decoration:underline; }
+        .mq-profile-cover { width:100%; max-height:160px; object-fit:cover; border-radius:10px; }
+        .mq-tag, button.feed-post-author { background:none; font:inherit; color:inherit; padding:0; border:0; cursor:pointer; }
+        .mq-tag { text-decoration:underline; }
+        button.feed-post-author { text-align:left; font-weight:700; }
+        .msg-context-menu { max-height:80dvh; overflow:auto; }
+        .msg-context-menu .ctx-emojis { display:grid; grid-template-columns:repeat(6, 1fr); }
+        @media (prefers-reduced-motion:no-preference) {
+            .mq-reaction-pop { animation:mq-reaction-pop .3s ease-out; }
+            @keyframes mq-reaction-pop { 50% { transform:scale(1.18); } }
+        }
+</style>
 </head>
 
 <body>
@@ -3719,7 +3746,10 @@
 
                         <div class="avatar-dropdown" id="avatarDropdown">
                             <div id="avatarDropdownLevel1">
-                                <button type="button" class="ctx-item" onclick="viewOwnAvatarLarge()">🖼️ Profilə bax</button>
+                                <button type="button" class="ctx-item" onclick="viewOwnAvatarLarge()">🖼️ Profil şəklinə bax</button>
+                                <button type="button" class="ctx-item" onclick="closeAvatarDropdown(); mqOpenProfile(currentUserData?.uid)">👤 Profilim</button>
+                                <button type="button" class="ctx-item" onclick="closeAvatarDropdown(); mqOpenBookmarks()">🔖 Saxlanılmış mesajlar</button>
+                                <button type="button" class="ctx-item" onclick="closeAvatarDropdown(); mqOpenPrivacy()">🔔 Bildiriş və məxfilik</button>
                                 <button type="button" class="ctx-item" onclick="showAvatarSettingsLevel()">⚙️ Ayarlara daxil ol</button>
                             </div>
                             <div id="avatarDropdownLevel2" style="display:none;">
@@ -3739,6 +3769,7 @@
                         <button type="button" class="feed-tab-btn active" id="chatsTabBtn" onclick="switchMainView('friends')">💬 Söhbətlər</button>
                         <button type="button" class="feed-tab-btn" id="feedTabBtn" onclick="switchMainView('feed')">🏠 Lent</button>
                         <button type="button" class="feed-tab-btn" id="reelsTabBtn" onclick="switchMainView('reels')">🎬 Reels</button>
+                        <button type="button" class="feed-tab-btn" onclick="mqOpenExplore()">🔎 Kəşf et</button>
                     </div>
                     <button class="login-btn" style="width:auto; margin:0; padding:8px 16px; font-size:13px;" onclick="openNewChatModal()">
                         ✏️ Yeni söhbət
@@ -4568,9 +4599,12 @@
         window.acceptFriendRequest = async function(fromNick) {
             if (!currentUserData) return;
             try {
-                await db.ref(`friends/${currentUserData.nick}/${fromNick}`).set(true);
-                await db.ref(`friends/${fromNick}/${currentUserData.nick}`).set(true);
-                await db.ref(`friendRequests/${currentUserData.nick}/${fromNick}`).remove();
+                const toNick = currentUserData.nick;
+                await db.ref().update({
+                    [`friends/${toNick}/${fromNick}`]: true,
+                    [`friends/${fromNick}/${toNick}`]: true,
+                    [`friendRequests/${toNick}/${fromNick}`]: null
+                });
                 showToast(`${fromNick} ilə artıq dostsunuz!`, 'success');
             } catch (err) {
                 showToast('Xəta: ' + err.message, 'error');
@@ -4705,8 +4739,8 @@
         if (!friendReqFirstLoad) {
             Object.keys(newRequests).forEach(fromNick => {
                 if (!incomingFriendRequests[fromNick]) {
-                    queueFriendRequestModal(fromNick, newRequests[fromNick].fromAvatar);
-                    playReceivedSound();
+                    if (!mqQuiet(fromNick)) queueFriendRequestModal(fromNick, newRequests[fromNick].fromAvatar);
+                    playReceivedSound(fromNick);
                 }
             });
         }
@@ -5014,8 +5048,8 @@ function initHeaderMessageInbox() {
                 playTone(920, 0.08, 0.05, 0.09, 'sine');
             } catch (e) {}
         }
-        function playReceivedSound() {
-            if (!soundEnabled) return;
+        function playReceivedSound(nick) {
+            if (!soundEnabled || mqQuiet(nick)) return;
             try {
                 playTone(520, 0.09, 0, 0.10, 'sine');
                 playTone(680, 0.11, 0.07, 0.10, 'sine');
@@ -5248,7 +5282,7 @@ function initHeaderMessageInbox() {
         window.addEventListener('focus', resetTabTitle);
 
         function notifyIfMentioned(msg) {
-            if (!currentUserData || msg.sender === currentUserData.nick) return;
+            if (!currentUserData || msg.sender === currentUserData.nick || mqQuiet(msg.sender) || mqPreferences().mentions === false) return;
             if (!msg.mentions || !msg.mentions.includes(currentUserData.nick)) return;
 
             showToast(`${msg.sender} sizi qeyd etdi: ${(msg.text || '').slice(0, 60)}`, 'info');
@@ -5266,6 +5300,7 @@ function initHeaderMessageInbox() {
         }
 
         function fireMentionNotification(msg) {
+            if (mqQuiet(msg.sender) || mqPreferences().mentions === false) return;
             try {
                 const notif = new Notification(`${msg.sender} sizi qeyd etdi`, {
                     body: (msg.text || '').slice(0, 120),
@@ -5528,6 +5563,8 @@ function initHeaderMessageInbox() {
                             mq3CloseChat(gid);
                         } else {
                             mq3State.groupSummaries[gid] = g;
+                            const win = document.getElementById('mq3win-' + gid);
+                            if (win) mqGroupAnnouncement(win, g);
                         }
                         if (typeof renderFriendsList === 'function') renderFriendsList();
                     };
@@ -5563,7 +5600,7 @@ function initHeaderMessageInbox() {
                 mq3State.users = [];
                 snap.forEach(child => {
                     const u = child.val();
-                    if (!u || !u.nick || child.key === currentUserData.uid || u.isBanned) return;
+                    if (!u || !u.nick || child.key === currentUserData.uid || u.isBanned || !isFriend(u.nick) || myBlockedUsers[u.nick]) return;
                     mq3State.users.push({uid:child.key, nick:u.nick});
                 });
                 mq3State.users.sort((a,b) => a.nick.localeCompare(b.nick,'az'));
@@ -5648,9 +5685,10 @@ function initHeaderMessageInbox() {
                     <div class="mq3-avatar" aria-hidden="true">👥</div>
                     <div class="pcw-title"><div class="pcw-name-row">${mq3Escape(group.name)}</div><div class="pcw-lastseen">${members.length} iştirakçı</div></div>
                     <div class="mq3-actions"><div class="mq3-menu-wrap"><button type="button" class="mq3-icon-button mq3-more" aria-label="Qrup menyusu"><i class="fas fa-ellipsis-vertical"></i></button>
-                        <div class="mq3-menu"><button type="button" class="mq3-members">👥 İştirakçılar</button></div></div>
+                        <div class="mq3-menu"><button type="button" class="mq3-members">👥 İştirakçılar</button><button type="button" class="mq3-info">Qrup məlumatı</button></div></div>
                         <button type="button" class="mq3-icon-button mq3-close" aria-label="Qrupu bağla"><i class="fas fa-xmark"></i></button>
                     </div></div>
+                    <button type="button" class="feed-tab-btn mq3-announcement" hidden></button>
                     <div class="pcw-body mq3-body" role="log" aria-live="polite"></div>
                     <div class="pcw-input-bar mq3-inputbar"><div class="input-pill"><textarea class="pcw-text-input" maxlength="2000" rows="1" placeholder="Qrupa mesaj yaz..."></textarea></div>
                     <button type="button" class="pcw-send-btn mq3-send" aria-label="Mesajı göndər">➤</button></div>`;
@@ -5663,6 +5701,10 @@ function initHeaderMessageInbox() {
                     win.querySelector('.mq3-menu').classList.remove('active');
                     alert('Qrup iştirakçıları:\n' + members.join('\n'));
                 });
+                const info = () => mqGroupInfo(gid);
+                win.querySelector('.mq3-info').addEventListener('click', info);
+                win.querySelector('.mq3-announcement').addEventListener('click', info);
+                mqGroupAnnouncement(win, group);
                 win.querySelector('.mq3-send').addEventListener('click',()=>mq3Send(gid));
                 win.querySelector('textarea').addEventListener('keydown', e=>{
                     if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); mq3Send(gid);}
@@ -5671,6 +5713,7 @@ function initHeaderMessageInbox() {
                 const cb = snap => mq3AppendMessage(gid, snap.key, snap.val());
                 mq3State.messageSubs[gid] = {ref, cb};
                 ref.on('child_added', cb, err=>showToast('Qrup mesajları oxunmadı: ' + err.message,'error'));
+                mqRestoreDraft(win.querySelector('textarea'));
                 win.querySelector('textarea').focus();
             } catch (err) {
                 showToast('Qrup açıla bilmədi: ' + err.message,'error');
@@ -5697,6 +5740,12 @@ function initHeaderMessageInbox() {
             time.className = 'mq3-time';
             time.textContent = msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString('az-AZ',{hour:'2-digit',minute:'2-digit'}) : '';
             item.append(sender,bubble,time);
+            if (mq3State.groupSummaries[gid]?.createdBy === currentUserData.uid) {
+                const pin = mqButton('📌', () => mqSetGroupPin(gid, messageId));
+                pin.title = 'Mesajı sabitlə';
+                pin.setAttribute('aria-label', pin.title);
+                time.append(' ', pin);
+            }
             body.appendChild(item);
             body.scrollTop = body.scrollHeight;
         }
@@ -5716,8 +5765,7 @@ function initHeaderMessageInbox() {
                     text, timestamp:firebase.database.ServerValue.TIMESTAMP};
                 const ref = db.ref(`groupMessages/${gid}`).push();
                 await ref.set(payload);
-                input.value = '';
-                input.style.height = 'auto';
+                mqClearSentDraft(input, text);
                 // Son mesaj preview-i ikinci dərəcəlidir; mesaj uğurla yazılıbsa
                 // preview xətası həmin mesajı göndərilməmiş saymamalıdır.
                 db.ref(`groups/${gid}/lastMessage`).set({senderUid:currentUserData.uid,
@@ -5784,7 +5832,7 @@ connectedRef.on('value', (snap) => {
                         
 
                         document.getElementById('myAvatarImg').src = currentUserData.avatarUrl || 'https://www.w3schools.com/howto/img_avatar.png';
-                        document.getElementById('myDisplayNick').innerHTML = `🟢 ${currentUserData.nick} (${currentUserData.role || 'user'})`;
+                        document.getElementById('myDisplayNick').textContent = `🟢 ${currentUserData.nick} (${currentUserData.role || 'user'})`;
                         // YENİ: Feed composer avatarını da yenilə
                         const feedAvatarEl = document.getElementById('feedComposerAvatar');
                         if (feedAvatarEl) feedAvatarEl.src = currentUserData.avatarUrl || 'https://www.w3schools.com/howto/img_avatar.png';
@@ -5797,7 +5845,12 @@ connectedRef.on('value', (snap) => {
                         initHeaderMessageInbox();
                         switchMainView('friends');
                         initFriendSystem();
-                        mq3Start(); // yalnız yeni qrup listener-ləri
+                        mq3Start();
+                        mqRestoreDraft(document.getElementById('messageInputField'));
+                        const profileLink = window.location.hash.match(/^#profile=([\w%-]+)$/);
+                        if (profileLink) {
+                            try { mqOpenProfile(decodeURIComponent(profileLink[1])); } catch {}
+                        }
                         initStorySystem();
                         mqAttachIncomingCallListener();
 
@@ -5870,6 +5923,8 @@ connectedRef.on('value', (snap) => {
                     // Yalan həyəcan siqnalı imiş — bağlantı özü bərpa olub, heç nə etmə.
                     return;
                 }
+                if (mqDialog?.open) mqDialog.close();
+                mqExploreCache = null;
                 currentUser = null;
                 currentUserData = null;
                 isMessagesLoaded = false;
@@ -6212,7 +6267,7 @@ connectedRef.on('value', (snap) => {
                     allMessages.push(msg);
                     appendMessage(msg);
                     notifyIfMentioned(msg);
-                    if (msg.sender !== currentUserData.nick) playReceivedSound();
+                    if (msg.sender !== currentUserData.nick) playReceivedSound(msg.sender);
                 }
             });
 
@@ -6396,6 +6451,7 @@ connectedRef.on('value', (snap) => {
             div.oncontextmenu = (e) => { e.preventDefault(); openMsgContextMenu(e, msg.id, false, targetNick); };
             attachLongPress(div, (e) => openMsgContextMenu(e, msg.id, false, targetNick));
             attachSwipeToReply(div, () => startReply(msg.id, false, targetNick));
+            mqAttachQuickReaction(div, msg, false);
             div.innerHTML = buildMessageContentHtml(msg, grouped);
             return div;
         }
@@ -6524,8 +6580,7 @@ connectedRef.on('value', (snap) => {
             };
             const newRef = db.ref('messages').push();
             newRef.set(payload).then(() => {
-                input.value = '';
-                input.style.height = 'auto';
+                mqClearSentDraft(input, text);
                 cancelReply();
                 playSentSound();
             }).catch(err => {
@@ -6570,8 +6625,7 @@ connectedRef.on('value', (snap) => {
             };
             
             db.ref('messages').push().set(payload).then(() => {
-                input.value = '';
-                input.style.height = 'auto';
+                mqClearSentDraft(input, text);
                 cancelReply();
                 playSentSound();
             }).catch(err => {
@@ -6717,6 +6771,36 @@ connectedRef.on('value', (snap) => {
 
             popup.innerHTML = items.map(it => `<button onclick="closeUserActionPopup(); ${it.action}">${it.label}</button>`).join('');
 
+            const profileButton = mqNode('button', '👤 Profilə bax');
+            profileButton.type = 'button';
+            profileButton.onclick = () => {
+                closeUserActionPopup();
+                const uid = user.uid || lastActiveUsersList.find(item => item.nick === user.nick)?.uid;
+                if (uid) mqOpenProfile(uid);
+            };
+            popup.prepend(profileButton);
+            if (user.nick !== currentUserData.nick) {
+                const muted = !!mqPreferences().muted?.includes(user.nick);
+                const mute = mqNode('button', muted ? 'Səsi bərpa et' : 'Səssizə al');
+                mute.type = 'button';
+                mute.onclick = () => {
+                    const prefs = mqPreferences();
+                    const names = new Set(prefs.muted || []);
+                    if (muted) names.delete(user.nick);
+                    else names.add(user.nick);
+                    mqWritePreferences({...prefs, muted: [...names]});
+                    closeUserActionPopup();
+                };
+                popup.append(mute);
+                const report = mqNode('button', 'Şikayət et');
+                report.type = 'button';
+                report.onclick = () => {
+                    closeUserActionPopup();
+                    const uid = user.uid || lastActiveUsersList.find(item => item.nick === user.nick)?.uid;
+                    if (uid) mqReport('user', uid);
+                };
+                popup.append(report);
+            }
             const rect = (e.currentTarget || e.target).getBoundingClientRect();
             const popupWidth = 220;
             let left = rect.left;
@@ -6856,12 +6940,12 @@ connectedRef.on('value', (snap) => {
                     const bar = pcw.querySelector('.pcw-edit-preview');
                     if (bar) bar.remove();
                     const input = pcw.querySelector('.pcw-text-input');
-                    if (input) { input.value = ''; input.style.height = 'auto'; }
+                    if (input) { input.value = ''; input.style.height = 'auto'; mqRestoreDraft(input); }
                 }
             } else {
                 document.getElementById('editPreviewBar').style.display = 'none';
                 const input = document.getElementById('messageInputField');
-                if (input) { input.value = ''; input.style.height = 'auto'; }
+                if (input) { input.value = ''; input.style.height = 'auto'; mqRestoreDraft(input); }
             }
         };
     let forwardMsgContext = null;
@@ -7212,7 +7296,7 @@ function returnToRecentPrivateMessages(targetNick) {
                         }
                         if (msg.sender !== currentUserData.nick) {
                             bumpTabTitle();
-                            if ((msg.timestamp || 0) > pageLoadTimestamp) playReceivedSound();
+                            if ((msg.timestamp || 0) > pageLoadTimestamp) playReceivedSound(msg.sender);
                         }
                         if (typeof renderFriendsList === 'function') renderFriendsList();
                     }
@@ -7309,6 +7393,7 @@ function returnToRecentPrivateMessages(targetNick) {
                 openMsgContextMenu(e, msg.id, true, targetNick); };
             attachLongPress(div, (e) => openMsgContextMenu(e, msg.id, true, targetNick));
             attachSwipeToReply(div, () => startReply(msg.id, true, targetNick));
+            mqAttachQuickReaction(div, msg, true);
             div.innerHTML = buildPrivateMessageContentHtml(msg, grouped);
             return div;
         }
@@ -7562,6 +7647,7 @@ function returnToRecentPrivateMessages(targetNick) {
                 }
             }
 
+            mqRestoreDraft(win.querySelector('.pcw-text-input'));
             const body = document.getElementById('pcw-body-' + winId);
             body.dataset.lastDateKey = '';
             body.dataset.firstDateKey = '';
@@ -7682,8 +7768,7 @@ function returnToRecentPrivateMessages(targetNick) {
             console.error('Inbox yenilənmə xətası:', err);
         });
 
-                input.value = '';
-                input.style.height = 'auto';
+                mqClearSentDraft(input, text);
                 replyContext = null;
                 const bar = win.querySelector('.pcw-reply-preview');
                 if (bar) bar.remove();
@@ -8131,7 +8216,7 @@ function returnToRecentPrivateMessages(targetNick) {
             const overlay = document.getElementById('ctxOverlay');
             overlay.style.display = 'block';
 
-            const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+            const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👏', '😍', '🤔', '💯'];
             let items =
                 `<div class="ctx-emojis">${quickEmojis.map(em => `<span onclick="toggleReaction('${msgId}', ${isPrivate}, '${em}')">${em}</span>`).join('')}</div>`;
             items +=
@@ -8158,9 +8243,22 @@ function returnToRecentPrivateMessages(targetNick) {
             }
 
             menu.innerHTML = items;
+            const bookmark = mqNode('button', '🔖 Saxla / siyahıdan çıxar', 'ctx-item');
+            bookmark.type = 'button';
+            bookmark.onclick = () => mqToggleBookmark(msg, isPrivate);
+            menu.append(bookmark);
+            if (msg.sender !== currentUserData.nick) menu.append(mqButton('Şikayət et', () => {
+                closeMsgContextMenu();
+                mqReport(isPrivate ? 'private' : 'public', msg.id);
+            }));
             menu.style.display = 'flex';
+            menu.querySelector('.ctx-emojis').addEventListener('click', () => {
+                const bubble = e.target.closest('.message-bubble, .pcw-bubble') || e.target;
+                bubble.classList.remove('mq-reaction-pop');
+                requestAnimationFrame(() => bubble.classList.add('mq-reaction-pop'));
+            });
             const x = Math.min(e.clientX, window.innerWidth - 210);
-            const y = Math.min(e.clientY, window.innerHeight - 220);
+            const y = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8);
             menu.style.left = Math.max(8, x) + 'px';
             menu.style.top = Math.max(8, y) + 'px';
         }
@@ -11859,13 +11957,13 @@ function returnToRecentPrivateMessages(targetNick) {
                 <div class="feed-post-header">
                     <img class="feed-post-avatar" src="${displayAvatar}" alt="" loading="lazy" decoding="async">
                     <div>
-                        <div class="feed-post-author">${escapeHtml(displayAuthor)}</div>
+                        <button type="button" class="feed-post-author" data-mq-profile="${mq3Escape(displayAuthor)}">${escapeHtml(displayAuthor)}</button>
                         <div class="feed-post-time">${formatFeedTime(post.timestamp)}${post.editedAt ? ' · redaktə edilib' : ''}</div>
                     </div>
                     ${menuBtn}
                     <div class="feed-post-menu" id="feedMenu-${postId}">${menuItems}</div>
                 </div>
-                <div class="feed-post-text" id="feedPostText-${postId}">${originalMissing ? '' : escapeHtml(displayText)}</div>
+                <div class="feed-post-text" id="feedPostText-${postId}">${originalMissing ? '' : mqPostText(displayText)}</div>
                 ${mediaHtml}
                 <div class="feed-post-actions">
                     <button type="button" class="feed-action-btn ${likedByMe ? 'liked' : ''}" data-like-btn onclick="togglePostLike('${postId}')">
@@ -12362,7 +12460,7 @@ function returnToRecentPrivateMessages(targetNick) {
                             if (!exists) {
                                 allMessages.push(msg);
                                 appendMessage(msg);
-                                if (msg.sender !== currentUserData.nick) playReceivedSound();
+                                if (msg.sender !== currentUserData.nick) playReceivedSound(msg.sender);
                             }
                         });
                     });
@@ -12382,6 +12480,574 @@ function returnToRecentPrivateMessages(targetNick) {
                     });
                 }
             }
+        });
+
+
+        function mqGroupAnnouncement(win, group) {
+            const banner = win.querySelector('.mq3-announcement');
+            banner.hidden = !(group.announcement || group.pinnedId);
+            banner.textContent = group.announcement ? '📌 ' + group.announcement : '📌 Sabitlənmiş mesaj';
+            banner.style.display = banner.hidden ? 'none' : 'block';
+            banner.style.whiteSpace = 'nowrap';
+            banner.style.overflow = 'hidden';
+            banner.style.textOverflow = 'ellipsis';
+        }
+
+        async function mqSetGroupPin(gid, messageId) {
+            try {
+                await db.ref('groups').child(gid).child('pinnedId').set(messageId);
+                if (mqDialog?.open) mqDialog.close();
+                showToast(messageId ? 'Mesaj sabitləndi.' : 'Mesaj sabitləmədən çıxarıldı.', 'success');
+            } catch {
+                showToast('Sabit mesaj yenilənmədi.', 'error');
+            }
+        }
+
+        function mqGroupInfo(gid) {
+            const group = mq3State.groupSummaries[gid];
+            if (!group) return;
+            const body = mqPanel(group.name);
+            if (group.description) body.append(mqNode('p', group.description));
+            if (group.rules) body.append(mqNode('p', 'Qrup qaydaları' + '\n' + group.rules));
+            if (group.announcement) body.append(mqNode('p', '📌 ' + group.announcement));
+            const creator = lastActiveUsersList.find(user => user.uid === group.createdBy);
+            body.append(mqNode('small', 'Qrup admini · ' + (creator?.nick || (group.createdBy === currentUserData.uid ? currentUserData.nick : 'Qrup yaradıcısı'))));
+            if (group.pinnedId) {
+                const pin = mqNode('p', 'Sabit mesaj yüklənir…');
+                body.append(pin);
+                db.ref('groupMessages').child(gid).child(group.pinnedId).once('value')
+                    .then(snap => {
+                        const message = snap.val();
+                        pin.textContent = message ? '📌 ' + message.senderNick + ': ' + message.text : 'Sabit mesaj əlçatan deyil.';
+                    }).catch(() => { pin.textContent = 'Sabit mesaj yüklənmədi.'; });
+            }
+            if (group.createdBy !== currentUserData.uid) return;
+            if (group.pinnedId) body.append(mqButton('Mesajı sabitləmədən çıxar', () => mqSetGroupPin(gid, null)));
+            const description = mqTextField('Təsvir', group.description, 300, true);
+            const rules = mqTextField('Qaydalar', group.rules, 600, true);
+            const announcement = mqTextField('Sabit elan', group.announcement, 240, true);
+            const save = mqButton('Saxla', async () => {
+                save.disabled = true;
+                try {
+                    await db.ref('groups').child(gid).update({
+                        description: description.input.value.trim() || null,
+                        rules: rules.input.value.trim() || null,
+                        announcement: announcement.input.value.trim() || null
+                    });
+                    if (body.isConnected && mqDialog.open) mqDialog.close();
+                } catch {
+                    showToast('Qrup məlumatı saxlanmadı.', 'error');
+                } finally {
+                    save.disabled = false;
+                }
+            });
+            body.append(description.field, rules.field, announcement.field, save);
+        }
+
+        const mqHashtag = /(^|[^\p{L}\p{N}_])(#([\p{L}\p{N}_]{1,48}))(?![\p{L}\p{N}_])/gu;
+        const mqFold = value => String(value || '').normalize('NFC').toLocaleLowerCase('az');
+
+        function mqPostText(value) {
+            return String(value).split(mqHashtag).map((part, index) => {
+                if (index % 4 === 2) return '<button type="button" class="mq-tag">' + escapeHtml(part) + '</button>';
+                if (index % 4 === 3) return '';
+                return escapeHtml(part);
+            }).join('');
+        }
+
+        function mqNode(tag, value, className) {
+            const el = document.createElement(tag);
+            if (value != null) el.textContent = value;
+            if (className) el.className = className;
+            return el;
+        }
+
+        function mqButton(label, action) {
+            const button = mqNode('button', label, 'feed-tab-btn');
+            button.type = 'button';
+            button.addEventListener('click', action);
+            return button;
+        }
+
+        let mqDialog;
+        function mqPanel(title) {
+            if (!mqDialog) {
+                mqDialog = mqNode('dialog', null, 'mq-panel');
+                mqDialog.setAttribute('aria-labelledby', 'mq-panel-title');
+                document.body.append(mqDialog);
+            }
+            const heading = mqNode('h2', title);
+            heading.id = 'mq-panel-title';
+            const header = mqNode('header');
+            const close = mqButton('Bağla', () => mqDialog.close());
+            header.append(heading, close);
+            const body = mqNode('div', null, 'mq-panel-body');
+            mqDialog.replaceChildren(header, body);
+            if (!mqDialog.open) mqDialog.showModal();
+            return body;
+        }
+
+        function mqTextField(label, value, max, multiline = false) {
+            const field = mqNode('label', label);
+            const input = mqNode(multiline ? 'textarea' : 'input');
+            input.value = value || '';
+            input.maxLength = max;
+            field.append(input);
+            return {field, input};
+        }
+
+        function mqUrl(value) {
+            try {
+                const url = new URL(value);
+                return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+            } catch { return ''; }
+        }
+
+        function mqPostRows(parent, posts) {
+            for (const post of posts) {
+                const row = mqNode('article');
+                row.append(mqNode('strong', post.authorNick || 'İstifadəçi'));
+                const summary = mqNode('p');
+                summary.innerHTML = mqPostText(String(post.text || '').slice(0, 600));
+                row.append(summary);
+                const media = mqUrl(post.mediaUrl);
+                if (media) {
+                    const link = mqNode('a', 'Medianı aç');
+                    link.href = media;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    row.append(link);
+                }
+                row.append(mqNode('small', (post.likesCount || 0) + ' bəyənmə · ' + (post.commentsCount || 0) + ' şərh'));
+                parent.append(row);
+            }
+            if (!posts.length) parent.append(mqNode('p', 'Nəticə tapılmadı.'));
+        }
+
+        let mqExploreCache;
+        function mqRecentPosts() {
+            if (!mqExploreCache || Date.now() >= mqExploreCache.until) {
+                const promise = db.ref('posts').orderByChild('timestamp').limitToLast(60).once('value')
+                    .then(snap => Object.values(snap.val() || {}).filter(post => post && !post.isRepost));
+                mqExploreCache = {until: Date.now() + 60000, promise};
+                promise.catch(() => { if (mqExploreCache?.promise === promise) mqExploreCache = null; });
+            }
+            return mqExploreCache.promise;
+        }
+
+        async function mqOpenExplore(initialTag = '') {
+            if (!currentUserData) return;
+            const body = mqPanel('Kəşf et');
+            const query = mqTextField('İstifadəçi adı və ya #heşteq', initialTag, 60);
+            const tabs = mqNode('div', null, 'mq-panel-actions');
+            const results = mqNode('div');
+            const status = mqNode('p', 'Paylaşımlar yüklənir…');
+            let mode = 'recent';
+            let posts = [];
+            const tags = new Map();
+            const allowed = nick => nick && !myBlockedUsers[nick];
+            function render() {
+                results.replaceChildren();
+                const search = mqFold(query.input.value.trim());
+                const visible = posts.filter(post => allowed(post.authorNick));
+                if (mode === 'people' || (search && !search.startsWith('#'))) {
+                    const users = lastActiveUsersList.filter(u => !u.isBanned && allowed(u.nick) &&
+                        mqFold(u.nick).includes(search));
+                    for (const user of users.slice(0, 30)) results.append(mqButton('@' + user.nick, () => mqOpenProfile(user.uid)));
+                    if (!users.length) results.append(mqNode('p', 'İstifadəçi tapılmadı.'));
+                    return;
+                }
+                if (mode === 'trending' && !search) {
+                    const counts = new Map();
+                    for (const post of visible) {
+                        for (const tag of tags.get(post) || []) counts.set(tag, (counts.get(tag) || 0) + 1);
+                    }
+                    const tagList = mqNode('div', null, 'mq-panel-actions');
+                    for (const [tag, count] of [...counts].sort((a,b) => b[1] - a[1]).slice(0, 8)) {
+                        tagList.append(mqButton('#' + tag + ' · ' + count, () => {
+                            query.input.value = '#' + tag;
+                            render();
+                        }));
+                    }
+                    results.append(tagList);
+                    visible.sort((a,b) => mqPostScore(b) - mqPostScore(a) || b.timestamp - a.timestamp);
+                }
+                mqPostRows(results, visible.filter(post => !search || (tags.get(post) || []).includes(search.slice(1))).slice(0, 20));
+            }
+            for (const [key, label] of [['recent', 'Son paylaşımlar'], ['trending', 'Populyar'], ['people', 'İstifadəçilər']]) {
+                tabs.append(mqButton(label, () => {
+                    mode = key;
+                    query.input.value = '';
+                    render();
+                }));
+            }
+            query.input.addEventListener('input', () => {
+                if (query.input.value.trim().startsWith('#')) mode = 'recent';
+                render();
+            });
+            body.append(query.field, tabs, status, results);
+            render();
+            try {
+                posts = (await mqRecentPosts()).slice().sort((a,b) => b.timestamp - a.timestamp);
+                for (const post of posts) {
+                    tags.set(post, [...new Set([...String(post.text || '').matchAll(mqHashtag)].map(match => mqFold(match[3])))]);
+                }
+                status.textContent = 'Son 60 paylaşım üzrə';
+                render();
+            } catch {
+                status.textContent = 'Paylaşımlar yüklənmədi.';
+            }
+        }
+
+        function mqPostScore(post) {
+            return Math.max(0, Number(post.likesCount) || 0) + 2 * Math.max(0, Number(post.commentsCount) || 0);
+        }
+
+        async function mqOpenProfile(uid) {
+            const viewer = currentUserData?.uid;
+            if (!viewer || !uid || /[.#$\[\]/]/.test(uid)) return;
+            const body = mqPanel('Profil');
+            const status = mqNode('p', 'Profil yüklənir…');
+            body.append(status);
+            try {
+                const user = lastActiveUsersList.find(item => item.uid === uid) ||
+                    (await db.ref('users').child(uid).once('value')).val();
+                if (!user || user.isBanned || myBlockedUsers[user.nick]) {
+                    status.textContent = 'Profil əlçatan deyil.';
+                    return;
+                }
+                const owner = uid === viewer;
+                const ref = db.ref('socialProfiles').child(uid);
+                const [details, verified] = await Promise.all([
+                    ref.once('value').then(s => s.val() || {}).catch(error => {
+                        if (!owner && error.code === 'PERMISSION_DENIED') return null;
+                        throw error;
+                    }),
+                    db.ref('verifiedAccounts').child(uid).once('value').then(s => s.val() === true)
+                ]);
+                if (currentUserData?.uid !== viewer || !body.isConnected) return;
+                status.remove();
+                if (details?.cover) {
+                    const src = mqUrl(details.cover);
+                    if (src) {
+                        const img = mqNode('img', null, 'mq-profile-cover');
+                        img.src = src;
+                        img.alt = '';
+                        img.referrerPolicy = 'no-referrer';
+                        body.append(img);
+                    }
+                }
+                body.append(mqNode('h3', (details?.name || user.nick) + (verified ? ' ✓' : '')));
+                body.append(mqNode('p', '@' + user.nick));
+                if (!details || (!owner && !details.visibility)) {
+                    body.append(mqNode('p', 'Profil detalları gizlidir.'));
+                    return;
+                }
+                if (details.bio) body.append(mqNode('p', details.bio));
+                const website = mqUrl(details.website);
+                if (website) {
+                    const link = mqNode('a', 'Profil linki');
+                    link.href = website;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    body.append(link);
+                }
+                const actions = mqNode('div', null, 'mq-panel-actions');
+                const share = new URL(location.href);
+                share.hash = 'profile=' + encodeURIComponent(uid);
+                actions.append(mqButton('Profil keçidini kopyala', async () => {
+                    try {
+                        await navigator.clipboard.writeText(share.href);
+                        showToast('Keçid kopyalandı.', 'success');
+                    } catch {
+                        const field = mqTextField('Profil keçidi', share.href, 2048);
+                        field.input.readOnly = true;
+                        actions.replaceChildren(field.field);
+                        field.input.select();
+                    }
+                }));
+                actions.append(mqButton('Son paylaşımlar', async () => {
+                    const list = mqPanel('@' + user.nick + ' · Paylaşımlar');
+                    list.append(mqNode('p', 'Yüklənir…'));
+                    try {
+                        const snap = await db.ref('posts').orderByChild('authorNick').equalTo(user.nick).limitToLast(20).once('value');
+                        list.replaceChildren();
+                        mqPostRows(list, Object.values(snap.val() || {}).sort((a,b) => b.timestamp - a.timestamp));
+                    } catch {
+                        list.replaceChildren(mqNode('p', 'Paylaşımlar yüklənmədi.'));
+                    }
+                }));
+                if (owner) actions.append(mqButton('Profili redaktə et', () => mqEditProfile(ref, details)));
+                body.append(actions);
+            } catch {
+                status.textContent = 'Profil yüklənmədi.';
+            }
+        }
+
+        function mqEditProfile(ref, details) {
+            const body = mqPanel('Profili redaktə et');
+            const name = mqTextField('Görünən ad', details.name, 60);
+            const bio = mqTextField('Bio', details.bio, 240, true);
+            const cover = mqTextField('Cover şəklinin HTTPS keçidi', details.cover, 500);
+            const website = mqTextField('Şəxsi və ya sosial HTTPS keçidi', details.website, 500);
+            const visibility = mqNode('label', 'Profil detalları');
+            const select = mqNode('select');
+            for (const [value, label] of [['private', 'Yalnız mən'], ['members', 'Maqalux üzvləri']]) {
+                const option = mqNode('option', label);
+                option.value = value;
+                select.append(option);
+            }
+            select.value = details.visibility || 'private';
+            visibility.append(select);
+            const save = mqButton('Saxla', async () => {
+                const values = {name: name.input.value.trim(), bio: bio.input.value.trim(), visibility: select.value};
+                for (const [key, field] of [['cover', cover], ['website', website]]) {
+                    const value = field.input.value.trim();
+                    if (value && !mqUrl(value)) return showToast('HTTPS keçidini düzgün daxil et.', 'error');
+                    values[key] = value;
+                }
+                save.disabled = true;
+                try {
+                    await ref.set(values);
+                    if (body.isConnected) mqOpenProfile(ref.key);
+                } catch {
+                    showToast('Profil saxlanmadı.', 'error');
+                } finally {
+                    save.disabled = false;
+                }
+            });
+            body.append(name.field, bio.field, cover.field, website.field, visibility, save);
+        }
+
+
+        function mqAttachQuickReaction(div, message, isPrivate) {
+            div.addEventListener('dblclick', event => {
+                if (message.isDeleted || event.target.closest('button, a, input, video, audio, img') || window.getSelection()?.toString()) return;
+                toggleReaction(message.id, isPrivate, '❤️');
+                div.classList.remove('mq-reaction-pop');
+                requestAnimationFrame(() => div.classList.add('mq-reaction-pop'));
+            });
+        }
+
+        function mqPreferences() {
+            if (!currentUserData) return {};
+            try {
+                return JSON.parse(localStorage.getItem('maqalux:prefs:' + currentUserData.uid)) || {};
+            } catch { return {}; }
+        }
+
+        function mqWritePreferences(value) {
+            try {
+                localStorage.setItem('maqalux:prefs:' + currentUserData.uid, JSON.stringify(value));
+                showToast('Bildiriş ayarları saxlanıldı.', 'success');
+            } catch {
+                showToast('Bildiriş ayarları saxlanmadı.', 'error');
+            }
+        }
+
+        function mqQuiet(nick) {
+            const {dnd, muted, from, to} = mqPreferences();
+            if (dnd || (nick && muted?.includes(nick))) return true;
+            if (!from || !to || from === to) return false;
+            const now = new Date().toTimeString().slice(0, 5);
+            return from < to ? now >= from && now < to : now >= from || now < to;
+        }
+
+        function mqOpenPrivacy() {
+            if (!currentUserData) return;
+            const body = mqPanel('Bildiriş və məxfilik');
+            const prefs = mqPreferences();
+            const dnd = mqNode('label', 'Bu cihazda çat bildirişlərini susdur');
+            const dndInput = mqNode('input');
+            dndInput.type = 'checkbox';
+            dndInput.checked = !!prefs.dnd;
+            dnd.append(dndInput);
+            const mentions = mqNode('label', 'Qeyd edilmə bildirişləri');
+            const mentionsInput = mqNode('input');
+            mentionsInput.type = 'checkbox';
+            mentionsInput.checked = prefs.mentions !== false;
+            mentions.append(mentionsInput);
+            const start = mqTextField('Səssiz saatların başlanğıcı', prefs.from, 5);
+            const end = mqTextField('Səssiz saatların sonu', prefs.to, 5);
+            start.input.type = end.input.type = 'time';
+            body.append(dnd, mentions, start.field, end.field, mqButton('Saxla', () => {
+                if (!!start.input.value !== !!end.input.value || (start.input.value && start.input.value === end.input.value)) {
+                    return showToast('Fərqli iki saat seç və ya hər iki xananı boş saxla.', 'error');
+                }
+                mqWritePreferences({...prefs, dnd: dndInput.checked, mentions: mentionsInput.checked,
+                    from: start.input.value, to: end.input.value});
+            }), mqButton('Profil məxfiliyi', () => mqOpenProfile(currentUserData.uid)));
+            if (currentUserData.role === 'admin') body.append(mqButton('Şikayətlər', mqReviewReports));
+        }
+
+        function mqReport(kind, target) {
+            if (!currentUserData) return;
+            const {uid} = currentUserData;
+            const body = mqPanel('Şikayət et');
+            const field = mqNode('label', 'Səbəbi seç');
+            const reason = mqNode('select');
+            for (const [value, label] of [['spam', 'Spam'], ['abuse', 'Təhqir və ya təqib'], ['other', 'Digər']]) {
+                const option = mqNode('option', label);
+                option.value = value;
+                reason.append(option);
+            }
+            field.append(reason);
+            const submit = mqButton('Adminə göndər', async () => {
+                submit.disabled = true;
+                try {
+                    await db.ref('moderationReports').child(uid).child(kind + '_' + target).set({
+                        kind, target, reason: reason.value, createdAt: firebase.database.ServerValue.TIMESTAMP
+                    });
+                    if (body.isConnected && mqDialog.open) mqDialog.close();
+                    showToast('Şikayət göndərildi.', 'success');
+                } catch {
+                    showToast('Şikayət göndərilmədi. Bu şikayəti əvvəl göndərmiş ola bilərsən.', 'error');
+                } finally {
+                    submit.disabled = false;
+                }
+            });
+            body.append(field, submit);
+        }
+
+        async function mqReviewReports() {
+            const body = mqPanel('Şikayətlər');
+            body.append(mqNode('p', 'Yüklənir…'));
+            try {
+                const snapshot = await db.ref('moderationReports').once('value');
+                const reports = [];
+                snapshot.forEach(account => { account.forEach(child => {
+                    reports.push({reporter: account.key, key: child.key, ...child.val()});
+                }); });
+                reports.sort((a,b) => b.createdAt - a.createdAt);
+                body.replaceChildren();
+                for (const report of reports.slice(0, 100)) {
+                    const row = mqNode('article');
+                    const reasons = {spam:'Spam', abuse:'Təhqir və ya təqib', other:'Digər'};
+                    const type = {user:'İstifadəçi', private:'Şəxsi mesaj', public:'Ümumi mesaj'};
+                    row.append(mqNode('strong', reasons[report.reason] || 'Şikayət'));
+                    row.append(mqNode('p', (type[report.kind] || '') + ' · ' + report.target));
+                    row.append(mqNode('small', new Date(report.createdAt).toLocaleString('az-AZ')));
+                    if (report.kind === 'user') row.append(mqButton('Profilə bax', () => mqOpenProfile(report.target)));
+                    row.append(mqButton('Baxıldı', async () => {
+                        try {
+                            await db.ref('moderationReports').child(report.reporter).child(report.key).remove();
+                            row.remove();
+                            if (!body.children.length) body.append(mqNode('p', 'Açıq şikayət yoxdur.'));
+                        } catch {
+                            showToast('Şikayət bağlanmadı.', 'error');
+                        }
+                    }));
+                    body.append(row);
+                }
+                if (!reports.length) body.append(mqNode('p', 'Açıq şikayət yoxdur.'));
+            } catch {
+                body.replaceChildren(mqNode('p', 'Şikayətlər yüklənmədi.'));
+            }
+        }
+
+        function mqDraftKey(input) {
+            const chat = input.closest('.private-chat-window')?.id;
+            if (!currentUserData?.uid || (!chat && input.id !== 'messageInputField')) return '';
+            return 'maqalux:draft:' + currentUserData.uid + ':' + (chat || 'main');
+        }
+
+        function mqSaveDraft(input, value = input.value) {
+            const key = mqDraftKey(input);
+            if (!key) return;
+            try {
+                if (value) localStorage.setItem(key, value.slice(0, 10000));
+                else localStorage.removeItem(key);
+            } catch {}
+        }
+
+        function mqRestoreDraft(input) {
+            if (!input || input.value) return;
+            try {
+                input.value = localStorage.getItem(mqDraftKey(input)) || '';
+                if (input.value) autoGrowTextarea(input);
+            } catch {}
+        }
+
+        function mqClearSentDraft(input, sentText) {
+            if (input.value.trim() !== sentText) return;
+            input.value = '';
+            input.style.height = 'auto';
+            mqSaveDraft(input, '');
+        }
+
+        function mqBookmarkRef() {
+            return db.ref('messageBookmarks').child(currentUserData.uid);
+        }
+
+        async function mqToggleBookmark(msg, isPrivate) {
+            closeMsgContextMenu();
+            if (!currentUserData || !msg?.id) return;
+            try {
+                const ref = mqBookmarkRef().child((isPrivate ? 'private_' : 'public_') + msg.id);
+                const result = await ref.transaction(current => current ? null : {
+                    messageId: msg.id, isPrivate, savedAt: firebase.database.ServerValue.TIMESTAMP
+                });
+                showToast(result.snapshot.exists() ? 'Mesaj saxlanıldı.' : 'Mesaj saxlanılanlardan çıxarıldı.', 'success');
+            } catch {
+                showToast('Saxlanılan mesajlar yenilənmədi.', 'error');
+            }
+        }
+
+        async function mqOpenBookmarks() {
+            if (!currentUserData) return;
+            const {uid, nick} = currentUserData;
+            const body = mqPanel('Saxlanılmış mesajlar');
+            body.append(mqNode('p', 'Yüklənir…'));
+            try {
+                const ref = mqBookmarkRef();
+                const snapshot = await ref.orderByChild('savedAt').limitToLast(30).once('value');
+                const entries = [];
+                snapshot.forEach(child => { entries.unshift([child.key, child.val()]); });
+                const rows = await Promise.all(entries.map(async ([key, item]) => {
+                    const source = db.ref(item.isPrivate ? 'privateMessages' : 'messages').child(item.messageId);
+                    const message = await source.once('value').then(s => s.val()).catch(() => null);
+                    const available = message && !message.isDeleted &&
+                        (!item.isPrivate || message.sender === nick || message.recipient === nick);
+                    const row = mqNode('article');
+                    row.append(mqNode('strong', available ? message.sender : 'Mesaj əlçatan deyil'));
+                    if (available) {
+                        row.append(mqNode('p', message.text || 'Media mesajı'));
+                        const media = mqUrl(message.mediaUrl);
+                        if (media) {
+                            const link = mqNode('a', 'Medianı aç');
+                            link.href = media;
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            row.append(link);
+                        }
+                    }
+                    row.append(mqButton('Siyahıdan çıxar', async () => {
+                        try {
+                            await ref.child(key).remove();
+                            if (body.isConnected) mqOpenBookmarks();
+                        } catch {
+                            showToast('Saxlanılmış mesaj çıxarılmadı.', 'error');
+                        }
+                    }));
+                    return row;
+                }));
+                if (currentUserData?.uid === uid) body.replaceChildren(...(rows.length ? rows : [mqNode('p', 'Saxlanılmış mesaj yoxdur.')]));
+            } catch {
+                body.replaceChildren(mqNode('p', 'Saxlanılmış mesajlar yüklənmədi.'));
+            }
+        }
+
+        document.addEventListener('click', event => {
+            const tag = event.target.closest('.mq-tag');
+            if (tag) mqOpenExplore(tag.textContent);
+            const author = event.target.closest('[data-mq-profile]');
+            if (author) {
+                const user = lastActiveUsersList.find(item => item.nick === author.dataset.mqProfile);
+                if (user) mqOpenProfile(user.uid);
+            }
+        });
+        document.addEventListener('input', event => {
+            if (event.target.matches('#messageInputField, .pcw-text-input') && !editContext) mqSaveDraft(event.target);
         });
 
         console.log('Maqalux Çat - Socket.io istifadə edilmir, tamamilə Firebase ilə işləyir.');
